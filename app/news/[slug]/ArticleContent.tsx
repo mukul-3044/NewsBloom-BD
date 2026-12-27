@@ -5,6 +5,7 @@ import SiteLogo from "@/app/SiteLogo";
 import { Suspense, use, useEffect } from "react";
 
 import Link from "next/link";
+import { getImageProps } from "next/image";
 import ArticleLink from "../../ArticleLink";
 import ShareButtons from "./ShareButtons";
 import { SponsorDisclosure, SponsoredBadge } from "../../SponsoredContent";
@@ -68,6 +69,45 @@ const categories: Record<string, [string, string]> = {
   education: ["শিক্ষা", "Education"],
 };
 
+
+
+function responsiveArticleImage(
+  src: string,
+  alt: string,
+  lead: boolean
+) {
+  try {
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const url = new URL(src);
+
+    if (
+      !base ||
+      url.origin !== new URL(base).origin ||
+      !url.pathname.startsWith("/storage/v1/object/public/")
+    ) {
+      return { src };
+    }
+
+    const { props } = getImageProps({
+      src,
+      alt,
+      width: lead ? 1200 : 480,
+      height: lead ? 675 : 270,
+      quality: lead ? 75 : 65,
+      sizes: lead
+        ? "(max-width: 768px) 100vw, 960px"
+        : "(max-width: 768px) 50vw, 320px",
+    });
+
+    return {
+      src: props.src,
+      srcSet: props.srcSet,
+      sizes: props.sizes,
+    };
+  } catch {
+    return { src };
+  }
+}
 
 function DeferredAd({
   promise,
@@ -391,11 +431,19 @@ export default function ArticleContent({
       {story.image_url ? (
         <figure className="article-image">
           <img
-            src={story.image_url}
+            {...responsiveArticleImage(story.image_url, title, true)}
             alt={title}
             loading="eager"
             fetchPriority="high"
             decoding="async"
+            onError={(event) => {
+              const image = event.currentTarget;
+              if (image.hasAttribute("srcset")) {
+                image.removeAttribute("srcset");
+                image.removeAttribute("sizes");
+                image.src = story.image_url!;
+              }
+            }}
           />
           <figcaption>
             {t("ছবি", "Photo")}: NEWSBLOOM BD
@@ -462,9 +510,18 @@ export default function ArticleContent({
                 >
                   {item.image_url ? (
                     <img
-                      src={item.image_url}
+                      {...responsiveArticleImage(item.image_url, itemTitle, false)}
                       alt={itemTitle}
                       loading="lazy"
+                      decoding="async"
+                      onError={(event) => {
+                        const image = event.currentTarget;
+                        if (image.hasAttribute("srcset")) {
+                          image.removeAttribute("srcset");
+                          image.removeAttribute("sizes");
+                          image.src = item.image_url!;
+                        }
+                      }}
                     />
                   ) : (
                     <div className="nb-related-placeholder">
