@@ -1,6 +1,5 @@
 "use client";
 
-import { toArticleSummary } from "@/lib/article-language";
 
 import SiteLogo from "@/app/SiteLogo";
 
@@ -13,7 +12,6 @@ import type { PublicAds, AdPlacement } from "@/lib/ad-types";
 import { useLanguage } from "./LanguageProvider";
 import styles from "./homepage.module.css";
 import { Suspense, use, useEffect, useState } from "react";
-import { getSupabase } from "@/lib/supabase-browser";
 
 const cats = [
   { label: "জাতীয়", slug: "national", keys: ["national"] },
@@ -244,93 +242,36 @@ export default function Home({
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
 
     async function loadPopular() {
       try {
-        const supabase = getSupabase();
-        if (!supabase) return;
+        const response = await fetch("/api/popular-news", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
 
-        const [todayResult, weekResult, monthResult] =
-          await Promise.all([
-            supabase.rpc("get_most_read_news", {
-              p_days: 1,
-              p_limit: 5,
-            }),
-            supabase.rpc("get_most_read_news", {
-              p_days: 7,
-              p_limit: 5,
-            }),
-            supabase.rpc("get_most_read_news", {
-              p_days: 30,
-              p_limit: 5,
-            }),
-          ]);
-
-        const rpcError =
-          todayResult.error ||
-          weekResult.error ||
-          monthResult.error;
-
-        if (rpcError) throw rpcError;
-
-        const todayRows = (todayResult.data || []) as Array<{ slug: string; views: number }>;
-        const weekRows = (weekResult.data || []) as Array<{ slug: string; views: number }>;
-        const monthRows = (monthResult.data || []) as Array<{ slug: string; views: number }>;
-
-        const allRows = todayRows.concat(weekRows, monthRows);
-
-        const slugs = allRows
-          .map(row => row.slug)
-          .filter((slug, index, all) =>
-            all.indexOf(slug) === index
-          );
-
-        if (!slugs.length) {
-          if (active) {
-            setPopular({ today: [], week: [], month: [] });
-          }
-          return;
+        if (!response.ok) {
+          throw new Error("Popular news unavailable");
         }
 
-        const { data: articles, error } = await supabase
-          .from("stories")
-          .select(
-            "id,slug,title_bn,title_en,excerpt_bn,excerpt_en,body_en,category,image_url,status,is_breaking,published_at,created_at,is_sponsored"
-          )
-          .eq("status", "published")
-          .in("slug", slugs);
+        const data = await response.json();
 
-        if (error) throw error;
-
-        const articleMap = new Map(
-          ((articles || []).map(toArticleSummary) as Story[]).map(story => [
-            story.slug,
-            story,
-          ])
-        );
-
-        const buildList = (
-          rows: Array<{ slug: string; views: number }>
-        ) =>
-          rows.flatMap(row => {
-            const story = articleMap.get(row.slug);
-            return story && !story.is_sponsored
-              ? [{
-                  ...story,
-                  viewCount: Number(row.views) || 0,
-                }]
-              : [];
-          });
+        if (
+          !Array.isArray(data.today) ||
+          !Array.isArray(data.week) ||
+          !Array.isArray(data.month)
+        ) {
+          throw new Error("Invalid popular news response");
+        }
 
         if (active) {
-          setPopular({
-            today: buildList(todayRows),
-            week: buildList(weekRows),
-            month: buildList(monthRows),
-          });
+          setPopular(data);
         }
       } catch (err) {
-        console.error("Popular news loading failed:", err);
+        if (active && !controller.signal.aborted) {
+          console.error("Popular news loading failed:", err);
+        }
       }
     }
 
@@ -338,6 +279,7 @@ export default function Home({
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 
