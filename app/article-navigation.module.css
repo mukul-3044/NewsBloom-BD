@@ -1,0 +1,33 @@
+.progress {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  z-index: 10000;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgba(22, 163, 74, 0.15);
+}
+
+.indicator {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: #16a34a;
+  animation: articleProgress 0.85s ease-in-out infinite;
+}
+
+@keyframes articleProgress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(285%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indicator {
+    width: 100%;
+    animation: none;
+  }
+}
