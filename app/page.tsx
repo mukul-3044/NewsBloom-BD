@@ -49,7 +49,7 @@ export default async function HomePage() {
 
     if (error) throw error;
 
-    return <HomeClient initialStories={(data || []).map(toArticleSummary) as Story[]} initialAds={await adsPromise} />;
+    return <HomeClient initialStories={(data || []).map(toArticleSummary) as Story[]} adsPromise={adsPromise} />;
   } catch (error) {
     const message =
       error && typeof error === "object" && "message" in error

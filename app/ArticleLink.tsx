@@ -1,6 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
+import { createPortal } from "react-dom";
+import styles from "./article-navigation.module.css";
 import type { ComponentProps } from "react";
 import { useLanguage } from "./LanguageProvider";
 import { hasEnglishTranslation } from "@/lib/article-language";
@@ -19,9 +21,25 @@ type Props = Omit<ComponentProps<typeof Link>, "href"> & {
   language?: "bn" | "en";
 };
 
+function ArticleNavigationFeedback() {
+  const { pending } = useLinkStatus();
+
+  if (!pending || typeof document === "undefined") {
+    return null;
+  }
+
+  return createPortal(
+    <div className={styles.progress} aria-hidden="true">
+      <span className={styles.indicator} />
+    </div>,
+    document.body
+  );
+}
+
 export default function ArticleLink({
   story,
   language,
+  children,
   ...props
 }: Props) {
   const { lang } = useLanguage();
@@ -37,6 +55,9 @@ export default function ArticleLink({
     <Link
       {...props}
       href={`${prefix}${encodeURIComponent(story.slug)}`}
-    />
+    >
+      {children}
+      <ArticleNavigationFeedback />
+    </Link>
   );
 }

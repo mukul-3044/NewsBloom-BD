@@ -1,6 +1,5 @@
 "use client";
 
-import { toArticleSummary } from "@/lib/article-language";
 
 import SiteLogo from "@/app/SiteLogo";
 
@@ -9,11 +8,10 @@ import Link from "next/link";
 import ArticleLink from "./ArticleLink";
 import { SponsoredBadge } from "./SponsoredContent";
 import PublicAdBanner from "./ads/PublicAdBanner";
-import type { PublicAds } from "@/lib/ad-types";
+import type { PublicAds, AdPlacement } from "@/lib/ad-types";
 import { useLanguage } from "./LanguageProvider";
 import styles from "./homepage.module.css";
-import { useEffect, useState } from "react";
-import { getSupabase } from "@/lib/supabase-browser";
+import { Suspense, use, useEffect, useState } from "react";
 
 const cats = [
   { label: "জাতীয়", slug: "national", keys: ["national"] },
@@ -129,7 +127,8 @@ function Picture({story, lang, lead = false}: {story: Story; lang: Language; lea
           sizes={lead
             ? "(max-width: 768px) 100vw, 720px"
             : "(max-width: 768px) 50vw, 360px"}
-          priority={lead}
+          loading={lead ? "eager" : "lazy"}
+          fetchPriority={lead ? "high" : "auto"}
           quality={65}
           onError={e => {e.currentTarget.style.display = "none";}}
         />
@@ -205,14 +204,27 @@ function HeaderClock({ lang }: { lang: Language }) {
       </div>;
 }
 
+function StreamedHomeAd({
+  adsPromise,
+  placement,
+  language,
+}: {
+  adsPromise: Promise<PublicAds>;
+  placement: AdPlacement;
+  language: "bn" | "en";
+}) {
+  const ads = use(adsPromise);
+  return <PublicAdBanner ad={ads[placement]} language={language} />;
+}
+
 export default function Home({
   initialStories,
   initialError = "",
-  initialAds = {},
+  adsPromise,
 }: {
   initialStories: Story[];
   initialError?: string;
-  initialAds?: PublicAds;
+  adsPromise?: Promise<PublicAds>;
 }) {
   const stories = initialStories;
 
@@ -230,93 +242,36 @@ export default function Home({
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
 
     async function loadPopular() {
       try {
-        const supabase = getSupabase();
-        if (!supabase) return;
+        const response = await fetch("/api/popular-news", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
 
-        const [todayResult, weekResult, monthResult] =
-          await Promise.all([
-            supabase.rpc("get_most_read_news", {
-              p_days: 1,
-              p_limit: 5,
-            }),
-            supabase.rpc("get_most_read_news", {
-              p_days: 7,
-              p_limit: 5,
-            }),
-            supabase.rpc("get_most_read_news", {
-              p_days: 30,
-              p_limit: 5,
-            }),
-          ]);
-
-        const rpcError =
-          todayResult.error ||
-          weekResult.error ||
-          monthResult.error;
-
-        if (rpcError) throw rpcError;
-
-        const todayRows = (todayResult.data || []) as Array<{ slug: string; views: number }>;
-        const weekRows = (weekResult.data || []) as Array<{ slug: string; views: number }>;
-        const monthRows = (monthResult.data || []) as Array<{ slug: string; views: number }>;
-
-        const allRows = todayRows.concat(weekRows, monthRows);
-
-        const slugs = allRows
-          .map(row => row.slug)
-          .filter((slug, index, all) =>
-            all.indexOf(slug) === index
-          );
-
-        if (!slugs.length) {
-          if (active) {
-            setPopular({ today: [], week: [], month: [] });
-          }
-          return;
+        if (!response.ok) {
+          throw new Error("Popular news unavailable");
         }
 
-        const { data: articles, error } = await supabase
-          .from("stories")
-          .select(
-            "id,slug,title_bn,title_en,excerpt_bn,excerpt_en,body_en,category,image_url,status,is_breaking,published_at,created_at,is_sponsored"
-          )
-          .eq("status", "published")
-          .in("slug", slugs);
+        const data = await response.json();
 
-        if (error) throw error;
-
-        const articleMap = new Map(
-          ((articles || []).map(toArticleSummary) as Story[]).map(story => [
-            story.slug,
-            story,
-          ])
-        );
-
-        const buildList = (
-          rows: Array<{ slug: string; views: number }>
-        ) =>
-          rows.flatMap(row => {
-            const story = articleMap.get(row.slug);
-            return story && !story.is_sponsored
-              ? [{
-                  ...story,
-                  viewCount: Number(row.views) || 0,
-                }]
-              : [];
-          });
+        if (
+          !Array.isArray(data.today) ||
+          !Array.isArray(data.week) ||
+          !Array.isArray(data.month)
+        ) {
+          throw new Error("Invalid popular news response");
+        }
 
         if (active) {
-          setPopular({
-            today: buildList(todayRows),
-            week: buildList(weekRows),
-            month: buildList(monthRows),
-          });
+          setPopular(data);
         }
       } catch (err) {
-        console.error("Popular news loading failed:", err);
+        if (active && !controller.signal.aborted) {
+          console.error("Popular news loading failed:", err);
+        }
       }
     }
 
@@ -324,6 +279,7 @@ export default function Home({
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 
@@ -355,7 +311,7 @@ export default function Home({
       <section className={styles.breaking} aria-label={t("ব্রেকিং নিউজ", "Breaking news")}><b>{t("ব্রেকিং নিউজ", "BREAKING")}</b><div className={styles.ticker}>
         {breaking.length ? <div className={styles.track}>{[0,1].map(copy => <div className={styles.tickerGroup} key={copy} aria-hidden={copy === 1}>{breaking.map(story => <ArticleLink story={story} language={lang} key={story.id} tabIndex={copy === 1 ? -1 : undefined}>{titleOf(story,lang)}</ArticleLink>)}</div>)}</div> : <span>{t("সর্বশেষ সংবাদ ও গুরুত্বপূর্ণ আপডেট", "Latest news and important updates")}</span>}
       </div></section>
-      <PublicAdBanner ad={initialAds.homepage_top} language={lang} />
+      {adsPromise && <Suspense fallback={null}><StreamedHomeAd adsPromise={adsPromise} placement="homepage_top" language={lang} /></Suspense>}
       {error && <p role="alert" className={styles.notice}>{t("সংবাদ লোড করা যায়নি: ", "Unable to load news: ")}{error}</p>}
       {loading && <p role="status" className={styles.notice}>{t("সংবাদ লোড হচ্ছে…", "Loading news…")}</p>}
       {!loading && !error && !stories.length && <p className={styles.notice}>{t("এখনো কোনো প্রকাশিত সংবাদ নেই।", "No published articles yet.")}</p>}
@@ -364,7 +320,7 @@ export default function Home({
         <div className={styles.support}>{editorialStories.slice(1,5).map(story => <article key={story.id}><ArticleLink story={story} language={lang}><Picture story={story} lang={lang}/><div><span>{labelOf(story.category,lang)}</span><h2>{titleOf(story,lang)}</h2><time dateTime={story.published_at || story.created_at}>{formatDate(story.published_at || story.created_at,lang)}</time></div></ArticleLink></article>)}</div>
         <div className={styles.heroRail}>
         <aside className={styles.brief}><h2>{t("সংবাদ সংক্ষেপ", "News briefing")}</h2><ol>{editorialStories.slice(5,10).map(story => <li key={story.id}><ArticleLink story={story} language={lang}>{titleOf(story,lang)}</ArticleLink></li>)}</ol>{editorialStories.length <= 5 && <p>{t("আরও সংবাদ শিগগিরই", "More stories coming soon")}</p>}<Link className={styles.more} href="/archive">{t("সব সংবাদ", "All news")} →</Link></aside>
-          <PublicAdBanner ad={initialAds.homepage_sidebar} language={lang} />
+          {adsPromise && <Suspense fallback={null}><StreamedHomeAd adsPromise={adsPromise} placement="homepage_sidebar" language={lang} /></Suspense>}
         </div>
       </section>}
       <section id="news" className={styles.section}><div className={styles.sectionHead}><h2>{t("সর্বশেষ সংবাদ", "Latest news")}</h2><Link href="/archive">{t("সব দেখুন", "View all")} →</Link></div>
@@ -372,7 +328,7 @@ export default function Home({
         <div className={styles.grid}>{filtered.slice(0,8).map(story => <NewsCard key={story.id} story={story} lang={lang}/>)}</div>
         {!loading && !error && filter !== "all" && !filtered.length && <p className={styles.notice}>{t("এই বিভাগে সাম্প্রতিক সংবাদ নেই।", "No recent stories in this category.")}</p>}
       </section>
-      {stories.length > 0 && <PublicAdBanner ad={initialAds.homepage_feed} language={lang} />}
+      {stories.length > 0 && adsPromise && <Suspense fallback={null}><StreamedHomeAd adsPromise={adsPromise} placement="homepage_feed" language={lang} /></Suspense>}
 
       {sponsoredStories.length > 0 && (
         <section className={styles.section + " " + styles.sponsoredSection}
