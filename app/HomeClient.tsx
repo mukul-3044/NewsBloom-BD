@@ -13,6 +13,7 @@ import type { PublicAds, AdPlacement } from "@/lib/ad-types";
 import { useLanguage } from "./LanguageProvider";
 import styles from "./homepage.module.css";
 import { Suspense, use, useEffect, useState } from "react";
+import { getSupabase } from "@/lib/supabase-browser";
 
 const cats = [
   { label: "জাতীয়", slug: "national", keys: ["national"] },
@@ -87,25 +88,11 @@ const englishCategories: Record<string, string> = {
 };
 
 type Language = "bn" | "en";
-const newsDateFormatters = {
-  bn: new Intl.DateTimeFormat("bn-BD", {
-    day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Dhaka"
-  }),
-  en: new Intl.DateTimeFormat("en-GB", {
-    day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Dhaka"
-  }),
-};
-
 function formatDate(date: string | null, lang: Language) {
-  if (!date) return lang === "bn" ? "সর্বশেষ" : "Latest";
-
-  const parsed = new Date(date);
-
-  if (Number.isNaN(parsed.getTime())) {
-    return lang === "bn" ? "সর্বশেষ" : "Latest";
-  }
-
-  return newsDateFormatters[lang].format(parsed);
+  if (!date || Number.isNaN(new Date(date).getTime())) return lang === "bn" ? "সর্বশেষ" : "Latest";
+  return new Intl.DateTimeFormat(lang === "bn" ? "bn-BD" : "en-GB", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Dhaka"
+  }).format(new Date(date));
 }
 function newsUrl(story: Story) { return `/news/${encodeURIComponent(story.slug)}`; }
 function titleOf(story: Story, lang: Language) {
@@ -142,7 +129,8 @@ function Picture({story, lang, lead = false}: {story: Story; lang: Language; lea
           sizes={lead
             ? "(max-width: 768px) 100vw, 720px"
             : "(max-width: 768px) 50vw, 360px"}
-          priority={lead}
+          loading={lead ? "eager" : "lazy"}
+          fetchPriority={lead ? "high" : "auto"}
           quality={65}
           onError={e => {e.currentTarget.style.display = "none";}}
         />
@@ -259,9 +247,6 @@ export default function Home({
 
     async function loadPopular() {
       try {
-        const { getSupabase } = await import("@/lib/supabase-browser");
-        if (!active) return;
-
         const supabase = getSupabase();
         if (!supabase) return;
 
@@ -349,13 +334,10 @@ export default function Home({
       }
     }
 
-    const popularTimer = window.setTimeout(() => {
-      if (active) void loadPopular();
-    }, 1000);
+    void loadPopular();
 
     return () => {
       active = false;
-      window.clearTimeout(popularTimer);
     };
   }, []);
 
