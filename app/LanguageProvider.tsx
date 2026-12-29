@@ -21,11 +21,13 @@ const LanguageContext =
 
 export function LanguageProvider({
   children,
+  initialLanguage = "bn",
 }: {
   children: ReactNode;
+  initialLanguage?: Language;
 }) {
   const [lang, setLanguage] =
-    useState<Language>("bn");
+    useState<Language>(initialLanguage);
 
   useEffect(() => {
     try {
@@ -40,7 +42,10 @@ export function LanguageProvider({
   }, []);
 
   useEffect(() => {
-    document.documentElement.lang = lang;
+    const path = window.location.pathname;
+    document.documentElement.lang =
+      path.startsWith("/en/news/") ? "en" :
+      path.startsWith("/news/") ? "bn" : lang;
   }, [lang]);
 
   useEffect(() => {
