@@ -106,6 +106,9 @@ export async function generateMetadata(
     openGraph: {
       type: "article",
       locale: "bn_BD",
+      alternateLocale: hasEnglishTranslation(story)
+        ? ["en_GB"]
+        : undefined,
       url: canonicalUrl,
       siteName: SITE_NAME,
       title: displayTitle,

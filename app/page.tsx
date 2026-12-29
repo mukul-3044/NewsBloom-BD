@@ -1,3 +1,4 @@
+import HomepageStructuredData from "./HomepageStructuredData";
 import { toArticleSummary } from "@/lib/article-language";
 import type { Metadata } from "next";
 import HomeClient from "./HomeClient";
@@ -24,7 +25,7 @@ type Story = {
   created_at: string;
 };
 
-export default async function HomePage() {
+async function HomePage() {
   try {
     const supabase = getSupabase();
 
@@ -58,4 +59,15 @@ export default async function HomePage() {
 
     return <HomeClient initialStories={[]} initialError={message} />;
   }
+}
+
+
+export default async function HomepageWithStructuredData() {
+  const content = await HomePage();
+  return (
+    <>
+      <HomepageStructuredData />
+      {content}
+    </>
+  );
 }

@@ -42,7 +42,7 @@ export async function generateMetadata(
 
   return {
     title: displayTitle,
-    description,
+    description: description.slice(0, 300),
 
     alternates: {
       canonical: enUrl,
@@ -60,8 +60,14 @@ export async function generateMetadata(
       url: enUrl,
       siteName: SITE_NAME,
       title: displayTitle,
-      description,
+      description: description.slice(0, 300),
       publishedTime: story.published_at || story.created_at,
+      modifiedTime:
+        story.updated_at &&
+        new Date(story.updated_at).getTime() >
+          new Date(story.published_at || story.created_at).getTime()
+          ? story.updated_at
+          : story.published_at || story.created_at,
       authors: [story.authorName],
       images: story.image_url
         ? [{ url: story.image_url, alt: title }]
@@ -73,7 +79,7 @@ export async function generateMetadata(
         ? "summary_large_image"
         : "summary",
       title: displayTitle,
-      description,
+      description: description.slice(0, 300),
       images: story.image_url
         ? [story.image_url]
         : undefined,
@@ -110,10 +116,20 @@ export default async function EnglishArticlePage(
     "@id": `${canonicalUrl}#article`,
     url: canonicalUrl,
     headline: story.title_en,
-    description: story.excerpt_en || story.title_en,
+    description:
+      story.excerpt_en?.trim() ||
+      story.body_en?.trim().replace(/\s+/g, " ").slice(0, 160) ||
+      story.title_en,
     articleBody: story.body_en,
     inLanguage: "en",
     datePublished: story.published_at || story.created_at,
+    dateModified:
+      story.updated_at &&
+      new Date(story.updated_at).getTime() >
+        new Date(story.published_at || story.created_at).getTime()
+        ? story.updated_at
+        : story.published_at || story.created_at,
+    articleSection: story.category || undefined,
     image: story.image_url ? [story.image_url] : undefined,
     isAccessibleForFree: true,
 
