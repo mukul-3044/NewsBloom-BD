@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import "./style.css";
 import { Hind_Siliguri, Manrope } from "next/font/google";
 
@@ -29,6 +30,12 @@ export const viewport: Viewport = {
 };
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
+
+  verification: process.env.GOOGLE_SITE_VERIFICATION?.trim()
+    ? {
+        google: process.env.GOOGLE_SITE_VERIFICATION.trim(),
+      }
+    : undefined,
 
   title: {
     default: "NEWSBLOOM BD | See Beyond the Headlines",
@@ -89,13 +96,19 @@ export const metadata: Metadata = {
   },
 };
 
-export default function Layout({
+export default async function Layout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const requestHeaders = await headers();
+  const documentLanguage =
+    requestHeaders.get("x-newsbloom-language") === "en"
+      ? "en"
+      : "bn";
+
   return (
-    <html lang="bn" className={`${hindSiliguri.variable} ${manrope.variable}`}>
+    <html lang={documentLanguage} className={`${hindSiliguri.variable} ${manrope.variable}`}>
       <body>
         {gaId && <>
         <Script

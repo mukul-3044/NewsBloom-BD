@@ -1,3 +1,4 @@
+import ArticleBreadcrumbSchema from "@/app/ArticleBreadcrumbSchema";
 import { issueViewTicket } from "@/lib/article-view-ticket";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -162,6 +163,11 @@ export default async function EnglishArticlePage(
 
   return (
     <>
+      <ArticleBreadcrumbSchema
+        title={story.title_en || "News"}
+        canonicalUrl={canonicalUrl}
+        language="en"
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{

@@ -1,3 +1,4 @@
+import ArticleBreadcrumbSchema from "@/app/ArticleBreadcrumbSchema";
 import { issueViewTicket } from "@/lib/article-view-ticket";
 import type { Metadata } from "next";
 import ArticleContent from "./ArticleContent";
@@ -209,6 +210,11 @@ export default async function NewsArticlePage(
 
   return (
     <>
+      <ArticleBreadcrumbSchema
+        title={story.title_bn || story.title_en || "সংবাদ"}
+        canonicalUrl={canonicalUrl}
+        language="bn"
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
