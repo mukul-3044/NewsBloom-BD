@@ -19,6 +19,8 @@ const manrope = Manrope({
 });
 import Script from "next/script";
 import { LanguageProvider } from "./LanguageProvider";
+import PwaRegister from "./PwaRegister";
+import WebVitals from "./WebVitals";
 
 const siteUrl = "https://www.newsbloombd.com";
 const configuredGaId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "G-G0G037KTLL";
@@ -26,6 +28,8 @@ const gaId = /^G-[A-Z0-9]+$/.test(configuredGaId) ? configuredGaId : null;
 export const siteViewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  themeColor: "#102f23",
+  viewportFit: "cover",
 };
 export const siteMetadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -45,6 +49,12 @@ export const siteMetadata: Metadata = {
     "NEWSBLOOM BD — বাংলাদেশের জাতীয়, আন্তর্জাতিক, রাজনীতি, কৃষি ও গ্রামীণ অর্থনীতি, ব্যবসা, খেলাধুলা, বিজ্ঞান, শিক্ষা ও বিশ্বের সর্বশেষ সংবাদ।",
 
   applicationName: "NEWSBLOOM BD",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "NEWSBLOOM BD",
+  },
 
   keywords: [
     "NEWSBLOOM BD",
@@ -122,6 +132,8 @@ export default function RootDocument({
         <LanguageProvider initialLanguage={language}>
           {children}
         </LanguageProvider>
+        <PwaRegister />
+        <WebVitals />
       </body>
     </html>
   );
