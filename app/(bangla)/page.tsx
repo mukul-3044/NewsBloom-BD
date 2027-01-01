@@ -1,9 +1,8 @@
 import HomepageStructuredData from "../HomepageStructuredData";
-import { toArticleSummary } from "@/lib/article-language";
 import type { Metadata } from "next";
 import HomeClient from "../HomeClient";
 import { getPublicAds } from "@/lib/public-ads";
-import { getSupabase } from "@/lib/supabase";
+import { getHomepageStories } from "@/lib/article-data";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { alternates: { canonical: "/" } };
@@ -27,30 +26,11 @@ type Story = {
 
 async function HomePage() {
   try {
-    const supabase = getSupabase();
-
-    if (!supabase) {
-      throw new Error("Supabase connection পাওয়া যায়নি।");
-    }
-
     const adsPromise = getPublicAds(["homepage_top", "homepage_feed", "homepage_sidebar"]);
 
-    const { data, error } = await supabase
-      .from("stories")
-      .select(
-        "id,slug,title_bn,title_en,excerpt_bn,excerpt_en,body_en,category,image_url,status,is_breaking,published_at,created_at,is_sponsored"
-      )
-      .eq("status", "published")
-      .order("published_at", {
-        ascending: false,
-        nullsFirst: false,
-      })
-      .order("created_at", { ascending: false })
-      .limit(60);
+    const stories = await getHomepageStories();
 
-    if (error) throw error;
-
-    return <HomeClient initialStories={(data || []).map(toArticleSummary) as Story[]} adsPromise={adsPromise} />;
+    return <HomeClient initialStories={stories as Story[]} adsPromise={adsPromise} />;
   } catch (error) {
     const message =
       error && typeof error === "object" && "message" in error
