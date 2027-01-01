@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { getSupabase } from "@/lib/supabase-browser";
 import styles from "./advertisement-management.module.css";
 import AdPerformanceAnalytics from "./AdPerformanceAnalytics";
+import AdRevenueInsights from "./AdRevenueInsights";
 
 const placements = {
   homepage_top: "হোমপেজ · শীর্ষ ব্যানার",
@@ -365,6 +366,7 @@ export default function AdvertisementManagement() {
       {notice && <p className="cmsMessage" role="status">{notice}</p>}
 
       <AdPerformanceAnalytics />
+      <AdRevenueInsights />
 
       <form ref={formRef} className={"cmsForm " + styles.form} onSubmit={submit}>
         <h3>{editId ? "Campaign সম্পাদনা" : "নতুন Campaign"}</h3>

@@ -1,0 +1,71 @@
+name: Encrypted Supabase Database Backup
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check backup configuration
+        id: config
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          if [ -n "$SUPABASE_DB_URL" ] && [ -n "$BACKUP_ENCRYPTION_PASSPHRASE" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Backup secrets are not configured. No database backup was created."
+          fi
+
+      - name: Install PostgreSQL client
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Dump and encrypt database
+        if: steps.config.outputs.ready == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+
+          pg_dump "$SUPABASE_DB_URL" \
+            --format=custom \
+            --no-owner \
+            --no-acl \
+            --file="$RUNNER_TEMP/newsbloom.dump"
+
+          openssl enc -aes-256-cbc \
+            -salt -pbkdf2 -iter 200000 \
+            -pass env:BACKUP_ENCRYPTION_PASSPHRASE \
+            -in "$RUNNER_TEMP/newsbloom.dump" \
+            -out "$RUNNER_TEMP/newsbloom.dump.enc"
+
+          cd "$RUNNER_TEMP"
+          sha256sum newsbloom.dump.enc > newsbloom.dump.enc.sha256
+
+      - name: Upload encrypted backup artifact
+        if: steps.config.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: newsbloom-db-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/newsbloom.dump.enc
+            ${{ runner.temp }}/newsbloom.dump.enc.sha256
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Report configuration requirement
+        if: steps.config.outputs.ready != 'true'
+        run: |
+          echo "Backup is not active until both GitHub Actions secrets are configured." >> "$GITHUB_STEP_SUMMARY"

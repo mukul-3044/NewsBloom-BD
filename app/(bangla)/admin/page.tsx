@@ -304,6 +304,34 @@ export default function AdminPage() {
   }
 
 
+
+  async function queuePublishedNews(slug: string) {
+    try {
+      const { data, error } = await supabase!.auth.getSession();
+
+      if (error || !data.session?.access_token) {
+        throw new Error("Session unavailable");
+      }
+
+      const result = await fetch("/api/admin/queue-news", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${data.session.access_token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ slug }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000)
+      });
+
+      if (!result.ok) throw new Error("Queue request failed");
+    } catch {
+      setCacheWarning(
+        "সংবাদ প্রকাশিত হয়েছে, কিন্তু Social/Push Queue নিশ্চিত করা যায়নি।"
+      );
+    }
+  }
+
   function canEditStory(story: Story) {
     return canManage || Boolean(
       journalistApproved &&
@@ -894,6 +922,9 @@ export default function AdminPage() {
         }
 
         await refreshNewsCache();
+        if (editingStory?.status === "published") {
+          await queuePublishedNews(editingStory.slug);
+        }
         setMessage("সংবাদ সফলভাবে Update হয়েছে।");
         resetEditor();
         await load();
@@ -938,7 +969,10 @@ export default function AdminPage() {
           throw new Error("সংবাদ জমা হয়নি: " + error.message);
         }
 
-        if (status === "published") await refreshNewsCache();
+        if (status === "published") {
+          await refreshNewsCache();
+          await queuePublishedNews(slug);
+        }
 
         resetEditor();
 
@@ -1110,6 +1144,10 @@ export default function AdminPage() {
     }
 
     await refreshNewsCache();
+
+    if (status === "published" && target?.slug) {
+      await queuePublishedNews(target.slug);
+    }
 
     setMessage(
       status === "published"

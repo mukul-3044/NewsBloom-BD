@@ -21,6 +21,7 @@ import Script from "next/script";
 import { LanguageProvider } from "./LanguageProvider";
 import PwaRegister from "./PwaRegister";
 import WebVitals from "./WebVitals";
+import PushSubscribe from "./PushSubscribe";
 
 const siteUrl = "https://www.newsbloombd.com";
 const configuredGaId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "G-G0G037KTLL";
@@ -134,6 +135,7 @@ export default function RootDocument({
         </LanguageProvider>
         <PwaRegister />
         <WebVitals />
+        <PushSubscribe />
       </body>
     </html>
   );
