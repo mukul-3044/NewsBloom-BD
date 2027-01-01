@@ -265,6 +265,45 @@ export default function AdminPage() {
   const canPublish = canManage || journalistApproved;
   const canUploadImage = canManage || isJournalist;
 
+  const [cacheWarning, setCacheWarning] = useState("");
+
+  async function refreshNewsCache() {
+    try {
+      const { data, error } = await supabase!.auth.getSession();
+
+      if (error || !data.session?.access_token) {
+        throw new Error("Session unavailable");
+      }
+
+      const refresh = () => fetch("/api/admin/revalidate-news", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${data.session!.access_token}`
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000)
+      });
+
+      let result = await refresh();
+
+      if (result.status === 429) {
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        result = await refresh();
+      }
+
+      if (!result.ok) {
+        throw new Error("Cache refresh failed");
+      }
+
+      setCacheWarning("");
+    } catch {
+      setCacheWarning(
+        "পরিবর্তন সংরক্ষিত হয়েছে, তবে ক্যাশ আপডেট নিশ্চিত করা যায়নি।"
+      );
+    }
+  }
+
+
   function canEditStory(story: Story) {
     return canManage || Boolean(
       journalistApproved &&
@@ -629,6 +668,8 @@ export default function AdminPage() {
       return;
     }
 
+    await refreshNewsCache();
+
     setAuthorName("");
     setAuthorBio("");
     setAuthorType("reporter");
@@ -667,6 +708,8 @@ export default function AdminPage() {
       setMessage("Author status পরিবর্তন হয়নি: " + error.message);
       return;
     }
+
+    await refreshNewsCache();
 
     setMessage(
       author.is_active
@@ -850,6 +893,7 @@ export default function AdminPage() {
           throw new Error("সংবাদ Update হয়নি: " + error.message);
         }
 
+        await refreshNewsCache();
         setMessage("সংবাদ সফলভাবে Update হয়েছে।");
         resetEditor();
         await load();
@@ -893,6 +937,8 @@ export default function AdminPage() {
 
           throw new Error("সংবাদ জমা হয়নি: " + error.message);
         }
+
+        if (status === "published") await refreshNewsCache();
 
         resetEditor();
 
@@ -978,6 +1024,8 @@ export default function AdminPage() {
       return;
     }
 
+    await refreshNewsCache();
+
     setMessage(
       nextValue
         ? "সংবাদটি Breaking News হিসেবে যুক্ত হয়েছে।"
@@ -1016,6 +1064,7 @@ export default function AdminPage() {
       resetEditor();
     }
 
+    await refreshNewsCache();
     setMessage("সংবাদ সফলভাবে Delete হয়েছে।");
     await load();
   }
@@ -1059,6 +1108,8 @@ export default function AdminPage() {
       setMessage("Status update failed: " + error.message);
       return;
     }
+
+    await refreshNewsCache();
 
     setMessage(
       status === "published"
@@ -1204,6 +1255,10 @@ export default function AdminPage() {
           লগআউট
         </button>
       </div>
+
+      {cacheWarning && (
+        <p className="cmsMessage" role="status">{cacheWarning}</p>
+      )}
 
       {message && (
         <p className="cmsMessage" role="status">

@@ -7,7 +7,7 @@ const SITE_NAME = "NEWSBLOOM BD";
 
 async function getStoryUncached(slug: string) {
   const supabase = getSupabase();
-  if (!supabase) return null;
+  if (!supabase) throw new Error("News database unavailable");
 
   const { data, error } = await supabase
     .from("stories")
@@ -18,7 +18,8 @@ async function getStoryUncached(slug: string) {
     .eq("status", "published")
     .maybeSingle();
 
-  if (error || !data) return null;
+  if (error) throw error;
+  if (!data) return null;
 
   let authorName = `${SITE_NAME} ডেস্ক`;
   let authorType = "desk";
@@ -115,10 +116,10 @@ async function getRelatedStoriesUncached(
 }
 
 
-function getCachedStory(slug: string) {
+function getCachedStory(slug: string, revision: string) {
   return unstable_cache(
     async () => getStoryUncached(slug),
-    ["newsbloom-story-v1", slug],
+    ["newsbloom-story-v2", slug, revision],
     {
       revalidate: 60,
       tags: ["news:stories"],
@@ -127,7 +128,25 @@ function getCachedStory(slug: string) {
 }
 
 export const getStory = cache(async (slug: string) => {
-  return getCachedStory(slug);
+  const supabase = getSupabase();
+
+  if (!supabase) {
+    throw new Error("News database unavailable");
+  }
+
+  const { data, error } = await supabase
+    .from("stories")
+    .select("id,updated_at")
+    .eq("slug", slug)
+    .eq("status", "published")
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data) return null;
+
+  const revision = JSON.stringify([data.id, data.updated_at]);
+
+  return getCachedStory(slug, revision);
 });
 
 function getCachedRelatedStories(category: string, slug: string) {
