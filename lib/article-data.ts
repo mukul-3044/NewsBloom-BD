@@ -1,12 +1,13 @@
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { toArticleSummary } from "./article-language";
 import { getSupabase } from "@/lib/supabase";
 
 const SITE_NAME = "NEWSBLOOM BD";
 
-export const getStory = cache(async (slug: string) => {
+async function getStoryUncached(slug: string) {
   const supabase = getSupabase();
-  if (!supabase) return null;
+  if (!supabase) throw new Error("News database unavailable");
 
   const { data, error } = await supabase
     .from("stories")
@@ -17,7 +18,8 @@ export const getStory = cache(async (slug: string) => {
     .eq("status", "published")
     .maybeSingle();
 
-  if (error || !data) return null;
+  if (error) throw error;
+  if (!data) return null;
 
   let authorName = `${SITE_NAME} ডেস্ক`;
   let authorType = "desk";
@@ -68,9 +70,9 @@ export const getStory = cache(async (slug: string) => {
     authorBio,
     authorSlug,
   };
-});
+}
 
-export async function getRelatedStories(
+async function getRelatedStoriesUncached(
   category: string,
   slug: string
 ) {
@@ -113,3 +115,91 @@ export async function getRelatedStories(
   return (data || []).map(toArticleSummary);
 }
 
+
+function getCachedStory(slug: string, revision: string) {
+  return unstable_cache(
+    async () => getStoryUncached(slug),
+    ["newsbloom-story-v2", slug, revision],
+    {
+      revalidate: 60,
+      tags: ["news:stories"],
+    }
+  )();
+}
+
+export const getStory = cache(async (slug: string) => {
+  const supabase = getSupabase();
+
+  if (!supabase) {
+    throw new Error("News database unavailable");
+  }
+
+  const { data, error } = await supabase
+    .from("stories")
+    .select("id,updated_at")
+    .eq("slug", slug)
+    .eq("status", "published")
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data) return null;
+
+  const revision = JSON.stringify([data.id, data.updated_at]);
+
+  return getCachedStory(slug, revision);
+});
+
+function getCachedRelatedStories(category: string, slug: string) {
+  return unstable_cache(
+    async () => getRelatedStoriesUncached(category, slug),
+    ["newsbloom-related-v1", category, slug],
+    {
+      revalidate: 60,
+      tags: ["news:related", "news:stories"],
+    }
+  )();
+}
+
+export const getRelatedStories = cache(
+  async (category: string, slug: string) => {
+    return getCachedRelatedStories(category, slug);
+  }
+);
+
+async function getHomepageStoriesUncached() {
+  const supabase = getSupabase();
+
+  if (!supabase) {
+    throw new Error("Supabase connection পাওয়া যায়নি।");
+  }
+
+  const { data, error } = await supabase
+    .from("stories")
+    .select(
+      "id,slug,title_bn,title_en,excerpt_bn,excerpt_en,body_en,category,image_url,status,is_breaking,published_at,created_at,is_sponsored"
+    )
+    .eq("status", "published")
+    .order("published_at", {
+      ascending: false,
+      nullsFirst: false,
+    })
+    .order("created_at", { ascending: false })
+    .limit(60);
+
+  if (error) throw error;
+
+  return (data || []).map(toArticleSummary);
+}
+
+const getCachedHomepageStories = unstable_cache(
+  getHomepageStoriesUncached,
+  ["newsbloom-homepage-stories-v1"],
+  {
+    revalidate: 60,
+    tags: ["news:homepage", "news:stories"],
+  }
+);
+
+export const getHomepageStories = cache(async () => {
+  return getCachedHomepageStories();
+});
