@@ -102,17 +102,41 @@ export async function POST(request: Request) {
     const channels = ["facebook","telegram"];
     if (story.is_breaking) channels.push("webpush");
 
-    await admin
+    // Reactivate blocked jobs separately.
+    const {error:blockedResetError} = await admin
       .from("nb_news_integration_jobs")
       .update({
         status:"pending",
         attempts:0,
         next_attempt_at:new Date().toISOString(),
-        last_error:null
+        last_error:null,
+        updated_at:new Date().toISOString()
       })
       .eq("story_id",story.id)
       .in("channel",channels)
-      .in("status",["blocked","failed"]);
+      .eq("status","blocked");
+
+    if (blockedResetError) throw blockedResetError;
+
+    // Retry ordinary failed jobs only.
+    // Manual-review and stale jobs require reconciliation.
+    const {error:failedResetError} = await admin
+      .from("nb_news_integration_jobs")
+      .update({
+        status:"pending",
+        attempts:0,
+        next_attempt_at:new Date().toISOString(),
+        last_error:null,
+        updated_at:new Date().toISOString()
+      })
+      .eq("story_id",story.id)
+      .in("channel",channels)
+      .eq("status","failed")
+      .or(
+        "last_error.is.null,and(last_error.not.ilike.%MANUAL_REVIEW_REQUIRED:%,last_error.not.ilike.%STALE_PROCESSING:%)"
+      );
+
+    if (failedResetError) throw failedResetError;
 
     const {error:queueError} = await admin
       .from("nb_news_integration_jobs")

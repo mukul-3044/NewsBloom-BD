@@ -60,6 +60,16 @@ async function handle(request:Request) {
   if (!adminClient) return response(503,"Database service unavailable");
   const admin = adminClient;
 
+  // Quarantine stale jobs before claiming new work.
+  const { data: recoveredJobs, error: recoveryError } =
+    await admin.rpc("nb_quarantine_stale_news_integration_jobs", {
+      p_stale_minutes: 30
+    });
+
+  if (recoveryError) {
+    return response(503, "Queue recovery failed");
+  }
+
   const metaReady = Boolean(
     process.env.META_PAGE_ID && process.env.META_PAGE_ACCESS_TOKEN
   );
@@ -79,14 +89,20 @@ async function handle(request:Request) {
     ["webpush",pushReady]
   ] as const) {
     if (ready) {
-      await admin.from("nb_news_integration_jobs")
+      const {error:reactivationError} = await admin
+        .from("nb_news_integration_jobs")
         .update({
           status:"pending",
           next_attempt_at:new Date().toISOString(),
-          last_error:null
+          last_error:null,
+          updated_at:new Date().toISOString()
         })
         .eq("channel",channel)
         .eq("status","blocked");
+
+      if (reactivationError) {
+        return response(503,"Blocked job reactivation failed");
+      }
     }
   }
 
@@ -100,30 +116,45 @@ async function handle(request:Request) {
   let completed = 0;
   let blocked = 0;
   let failed = 0;
+  let updateErrors = 0;
 
   async function blockJob(job:Job,reason:string) {
-    await admin.from("nb_news_integration_jobs").update({
+    const {error} = await admin.from("nb_news_integration_jobs").update({
       status:"blocked",
       attempts:0,
       last_error:reason.slice(0,500),
       updated_at:new Date().toISOString()
     }).eq("id",job.job_id);
+
+    if (error) {
+      updateErrors++;
+      return false;
+    }
+
     blocked++;
+    return true;
   }
 
   async function failJob(job:Job,error:unknown) {
-    const attempts = Number(job.attempts)||1;
-    const terminal = attempts >= 8;
-    const delayMinutes = Math.min(1440,5*Math.pow(2,attempts-1));
+    // Conservative policy: delivery outcome may be ambiguous.
+    // Manual reconciliation is required before any retry.
+    const {error:updateError} = await admin
+      .from("nb_news_integration_jobs")
+      .update({
+        status:"failed",
+        last_error:(
+          "MANUAL_REVIEW_REQUIRED: " + String(error)
+        ).slice(0,500),
+        updated_at:new Date().toISOString()
+      }).eq("id",job.job_id);
 
-    await admin.from("nb_news_integration_jobs").update({
-      status:terminal ? "failed" : "pending",
-      next_attempt_at:new Date(Date.now()+delayMinutes*60000).toISOString(),
-      last_error:String(error).slice(0,500),
-      updated_at:new Date().toISOString()
-    }).eq("id",job.job_id);
+    if (updateError) {
+      updateErrors++;
+      return false;
+    }
 
-    if (terminal) failed++;
+    failed++;
+    return true;
   }
 
   async function sendFacebook(story:Story) {
@@ -277,12 +308,19 @@ async function handle(request:Request) {
         .maybeSingle();
 
       if (storyError || !story || story.status!=="published") {
-        await admin.from("nb_news_integration_jobs").update({
-          status:"failed",
-          last_error:"Article is unavailable or unpublished",
-          updated_at:new Date().toISOString()
-        }).eq("id",job.job_id);
-        failed++;
+        const {error:updateError} = await admin
+          .from("nb_news_integration_jobs")
+          .update({
+            status:"failed",
+            last_error:"Article is unavailable or unpublished",
+            updated_at:new Date().toISOString()
+          }).eq("id",job.job_id);
+
+        if (updateError) {
+          updateErrors++;
+        } else {
+          failed++;
+        }
         continue;
       }
 
@@ -315,12 +353,21 @@ async function handle(request:Request) {
         }
       }
 
-      await admin.from("nb_news_integration_jobs").update({
-        status:"published",
-        external_id:externalId,
-        last_error:null,
-        updated_at:new Date().toISOString()
-      }).eq("id",job.job_id);
+      const {error:publishUpdateError} = await admin
+        .from("nb_news_integration_jobs")
+        .update({
+          status:"published",
+          external_id:externalId,
+          last_error:null,
+          updated_at:new Date().toISOString()
+        }).eq("id",job.job_id);
+
+      if (publishUpdateError) {
+        // External delivery may already have succeeded.
+        // Keep the job in processing for manual reconciliation.
+        updateErrors++;
+        continue;
+      }
 
       completed++;
 
@@ -332,9 +379,11 @@ async function handle(request:Request) {
   return NextResponse.json({
     ok:true,
     processed:(jobs || []).length,
+    recovered:Number(recoveredJobs) || 0,
     completed,
     blocked,
-    failed
+    failed,
+    updateErrors
   },{headers:{"Cache-Control":"no-store"}});
 }
 
