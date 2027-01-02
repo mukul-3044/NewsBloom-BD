@@ -324,10 +324,19 @@ export default function AdminPage() {
         signal: AbortSignal.timeout(10000)
       });
 
-      if (!result.ok) throw new Error("Queue request failed");
-    } catch {
+      const responseBody = await result.text();
+
+      if (!result.ok) {
+        throw new Error(`Queue API ${result.status}: ${responseBody}`);
+      }
+
+      console.info("News integration queue:", responseBody);
+    } catch (error) {
+      console.error("News queue request failed:", error);
       setCacheWarning(
-        "সংবাদ প্রকাশিত হয়েছে, কিন্তু Social/Push Queue নিশ্চিত করা যায়নি।"
+        `সংবাদ প্রকাশিত হয়েছে, কিন্তু Queue তৈরি হয়নি: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`
       );
     }
   }
