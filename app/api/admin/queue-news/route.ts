@@ -99,7 +99,7 @@ export async function POST(request: Request) {
       return NextResponse.json({error:"Published article not found"},{status:404});
     }
 
-    const channels = ["facebook","telegram"];
+    const channels = ["facebook"];
     if (story.is_breaking) channels.push("webpush");
 
     // Reactivate blocked jobs separately.
@@ -177,7 +177,11 @@ export async function POST(request: Request) {
       workerTriggered
     },{status:202});
 
-  } catch {
-    return NextResponse.json({error:"Publishing queue unavailable"},{status:503});
+  } catch (error) {
+    console.error("Admin news queue error:", error);
+    return NextResponse.json(
+      {error:"Publishing queue unavailable"},
+      {status:503}
+    );
   }
 }

@@ -308,11 +308,25 @@ async function handle(request:Request) {
         .maybeSingle();
 
       if (storyError || !story || story.status!=="published") {
+        const diagnostic = storyError
+          ? `STORY_QUERY_ERROR: ${storyError.message}`
+          : !story
+            ? `STORY_NOT_FOUND: ${job.story_id}`
+            : `STORY_NOT_PUBLISHED: ${story.status}`;
+
+        console.error("News integration article validation:", {
+          jobId: job.job_id,
+          storyId: job.story_id,
+          error: storyError?.message,
+          found: Boolean(story),
+          status: story?.status
+        });
+
         const {error:updateError} = await admin
           .from("nb_news_integration_jobs")
           .update({
             status:"failed",
-            last_error:"Article is unavailable or unpublished",
+            last_error:diagnostic.slice(0,500),
             updated_at:new Date().toISOString()
           }).eq("id",job.job_id);
 
